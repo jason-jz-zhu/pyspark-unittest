@@ -1,0 +1,277 @@
+version: 2.1
+
+# CircleCI Orbs
+orbs:
+  python: circleci/python@2.1.1
+  codecov: codecov/codecov@4.0.1
+
+# Workflow parameters
+parameters:
+  python-version-matrix:
+    type: string
+    default: "3.8,3.9,3.10,3.11"
+
+# Job definitions
+jobs:
+  # Quality checks job
+  quality:
+    docker:
+      - image: cimg/python:3.11
+    working_directory: ~/project
+    steps:
+      - checkout
+      - python/install-packages:
+          pkg-manager: pip
+          pip-dependency-file: pyproject.toml
+          args: -e .[dev]
+      - run:
+          name: Run Black (code formatting)
+          command: black --check --diff src/ tests/ examples/
+      - run:
+          name: Run flake8 (linting)
+          command: flake8 src/ tests/ examples/
+      - run:
+          name: Run mypy (type checking)
+          command: mypy src/pyspark_unittest/
+
+  # Test job template
+  test: &test-template
+    docker:
+      - image: cimg/python:3.11
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Install Java (required for PySpark)
+          command: |
+            sudo apt-get update
+            sudo apt-get install -y openjdk-11-jdk
+            echo 'export JAVA_HOME=/usr/lib/jvm/java-11-openjdk-amd64' >> $BASH_ENV
+      - python/install-packages:
+          pkg-manager: pip
+          pip-dependency-file: pyproject.toml
+          args: -e .[dev]
+      - run:
+          name: Run unit tests
+          command: |
+            pytest tests/ -v --cov=pyspark_unittest --cov-report=xml --cov-report=html --junit-xml=test-results/junit.xml
+      - codecov/upload:
+          file: coverage.xml
+      - store_test_results:
+          path: test-results
+      - store_artifacts:
+          path: htmlcov
+          destination: coverage-report
+
+  # Test matrix for different Python versions
+  test-python-3.8:
+    <<: *test-template
+    docker:
+      - image: cimg/python:3.8
+
+  test-python-3.9:
+    <<: *test-template
+    docker:
+      - image: cimg/python:3.9
+
+  test-python-3.10:
+    <<: *test-template
+    docker:
+      - image: cimg/python:3.10
+
+  test-python-3.11:
+    <<: *test-template
+    docker:
+      - image: cimg/python:3.11
+
+  # Integration tests
+  integration-test:
+    docker:
+      - image: cimg/python:3.11
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Install Java (required for PySpark)
+          command: |
+            sudo apt-get update
+            sudo apt-get install -y openjdk-11-jdk
+            echo 'export JAVA_HOME=/usr/lib/jvm/java-11-openjdk-amd64' >> $BASH_ENV
+      - python/install-packages:
+          pkg-manager: pip
+          pip-dependency-file: pyproject.toml
+          args: -e .[dev,all]
+      - run:
+          name: Run integration tests
+          command: |
+            pytest tests/ -m integration -v --junit-xml=integration-results/junit.xml
+      - store_test_results:
+          path: integration-results
+
+  # Build package
+  build:
+    docker:
+      - image: cimg/python:3.11
+    working_directory: ~/project
+    steps:
+      - checkout
+      - python/install-packages:
+          pkg-manager: pip
+          pip-dependency-file: pyproject.toml
+          args: -e .[dev]
+      - run:
+          name: Build package
+          command: |
+            python -m build
+      - run:
+          name: Check package
+          command: |
+            python -m twine check dist/*
+      - store_artifacts:
+          path: dist
+          destination: packages
+      - persist_to_workspace:
+          root: .
+          paths:
+            - dist
+
+  # Deploy to PyPI (Test)
+  deploy-test:
+    docker:
+      - image: cimg/python:3.11
+    working_directory: ~/project
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - python/install-packages:
+          pkg-manager: pip
+          args: twine
+      - run:
+          name: Deploy to Test PyPI
+          command: |
+            python -m twine upload --repository testpypi dist/* --username __token__ --password $TEST_PYPI_TOKEN
+
+  # Deploy to PyPI (Production)
+  deploy-prod:
+    docker:
+      - image: cimg/python:3.11
+    working_directory: ~/project
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - python/install-packages:
+          pkg-manager: pip
+          args: twine
+      - run:
+          name: Deploy to PyPI
+          command: |
+            python -m twine upload dist/* --username __token__ --password $PYPI_TOKEN
+
+# Workflow definitions
+workflows:
+  version: 2
+
+  # Main workflow - runs on every commit
+  test-and-build:
+    jobs:
+      - quality
+      - test-python-3.8:
+          requires:
+            - quality
+      - test-python-3.9:
+          requires:
+            - quality
+      - test-python-3.10:
+          requires:
+            - quality
+      - test-python-3.11:
+          requires:
+            - quality
+      - integration-test:
+          requires:
+            - test-python-3.8
+            - test-python-3.9
+            - test-python-3.10
+            - test-python-3.11
+      - build:
+          requires:
+            - integration-test
+
+  # Release workflow - runs only on tags
+  release:
+    jobs:
+      - quality:
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v.*/
+      - test-python-3.8:
+          requires:
+            - quality
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v.*/
+      - test-python-3.9:
+          requires:
+            - quality
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v.*/
+      - test-python-3.10:
+          requires:
+            - quality
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v.*/
+      - test-python-3.11:
+          requires:
+            - quality
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v.*/
+      - integration-test:
+          requires:
+            - test-python-3.8
+            - test-python-3.9
+            - test-python-3.10
+            - test-python-3.11
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v.*/
+      - build:
+          requires:
+            - integration-test
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v.*/
+      - deploy-test:
+          requires:
+            - build
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v.*-rc.*/
+      - deploy-prod:
+          requires:
+            - build
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v[0-9]+\.[0-9]+\.[0-9]+$/

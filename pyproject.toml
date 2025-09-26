@@ -1,0 +1,112 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pyspark-unittest"
+version = "0.1.0"
+description = "A comprehensive, enterprise-ready PySpark unit testing framework plugin"
+readme = "README.md"
+requires-python = ">=3.8"
+license = "Apache-2.0"
+authors = [
+    {name = "Jiazhen Zhu", email = "jason.jz.zhu@gmail.com"}
+]
+keywords = [
+    "pyspark",
+    "testing",
+    "unittest",
+    "spark",
+    "data-engineering",
+    "pytest",
+    "enterprise"
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Topic :: Software Development :: Testing",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
+
+dependencies = [
+    "pyspark>=3.5.0",
+    "pytest>=7.0.0",
+    "pandas>=1.3.0",
+    "pyyaml>=6.0",
+    "typing-extensions>=4.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "black>=22.0.0",
+    "flake8>=5.0.0",
+    "mypy>=0.990",
+    "pytest-cov>=4.0.0",
+    "pytest-xdist>=3.0.0",
+]
+performance = [
+    "memory-profiler>=0.60.0",
+    "psutil>=5.9.0",
+]
+streaming = [
+    "kafka-python>=2.0.0",
+]
+ml = [
+    "scikit-learn>=1.0.0",
+    "numpy>=1.21.0",
+]
+all = [
+    "pyspark-unittest[dev,performance,streaming,ml]",
+]
+
+[project.entry-points."pytest11"]
+pyspark_unittest = "pyspark_unittest.pytest_plugin"
+
+[project.urls]
+Homepage = "https://github.com/jiazhenzhu/pyspark-unittest"
+Documentation = "https://pyspark-unittest.readthedocs.io"
+Repository = "https://github.com/jiazhenzhu/pyspark-unittest.git"
+Issues = "https://github.com/jiazhenzhu/pyspark-unittest/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["pyspark_unittest*"]
+
+[tool.setuptools.package-data]
+pyspark_unittest = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py", "*_test.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = "--verbose --tb=short"
+markers = [
+    "unit: Unit tests",
+    "integration: Integration tests",
+    "performance: Performance tests",
+    "slow: Slow running tests",
+]
+
+[tool.black]
+line-length = 100
+target-version = ['py38', 'py39', 'py310', 'py311']
+include = '\.pyi?$'
+
+[tool.mypy]
+python_version = "3.8"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+disallow_any_unimported = false
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_no_return = true
+warn_unreachable = true
+strict_equality = true
